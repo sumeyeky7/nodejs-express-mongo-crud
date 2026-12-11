@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Öğrenci Kayıt – Node.js + Express + MongoDB</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #f4f6f8; color: #1f2933; margin: 0; padding: 32px 16px; }
+    .container { max-width: 760px; margin: 0 auto; }
+    h1 { margin: 0 0 4px; font-size: 26px; }
+    .sub { color: #616e7c; margin: 0 0 24px; }
+    .card { background: #fff; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.08); padding: 20px; margin-bottom: 20px; }
+    form { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 10px; }
+    input { padding: 10px; border: 1px solid #cbd2d9; border-radius: 6px; font-size: 15px; }
+    button { padding: 10px 14px; border: 0; border-radius: 6px; font-size: 14px; cursor: pointer; }
+    .btn-primary { background: #2563eb; color: #fff; }
+    .btn-edit { background: #f59e0b; color: #fff; }
+    .btn-del { background: #dc2626; color: #fff; }
+    .btn-cancel { background: #e4e7eb; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #e4e7eb; }
+    td.actions { white-space: nowrap; text-align: right; }
+    td.actions button { margin-left: 6px; }
+    .msg { margin-top: 10px; min-height: 20px; font-size: 14px; }
+    .msg.err { color: #dc2626; } .msg.ok { color: #16a34a; }
+    .empty { color: #9aa5b1; text-align: center; padding: 20px; }
+    @media (max-width: 600px) { form { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Öğrenci Kayıt Sistemi</h1>
+    <p class="sub">Node.js · Express · MongoDB ile Ekle – Sil – Güncelle</p>
+
+    <div class="card">
+      <form id="form">
+        <input id="ad" placeholder="Ad" required />
+        <input id="soyad" placeholder="Soyad" required />
+        <input id="numara" placeholder="Numara" required />
+        <div>
+          <button type="submit" class="btn-primary" id="submitBtn">Ekle</button>
+          <button type="button" class="btn-cancel" id="cancelBtn" hidden>İptal</button>
+        </div>
+      </form>
+      <div class="msg" id="msg"></div>
+    </div>
+
+    <div class="card">
+      <table>
+        <thead><tr><th>Ad</th><th>Soyad</th><th>Numara</th><th></th></tr></thead>
+        <tbody id="list"><tr><td colspan="4" class="empty">Yükleniyor…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const API = '/api/ogrenciler';
+    const $ = (id) => document.getElementById(id);
+    let editId = null;
+
+    function showMsg(text, ok = true) {
+      $('msg').textContent = text;
+      $('msg').className = 'msg ' + (ok ? 'ok' : 'err');
+    }
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    async function request(url, options = {}) {
+      const res = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...options });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'İstek başarısız');
+      return data;
+    }
+
+    async function load() {
+      try {
+        const list = await request(API);
+        $('list').innerHTML = list.length
+          ? list.map((o) => `
+            <tr>
+              <td>${esc(o.ad)}</td><td>${esc(o.soyad)}</td><td>${esc(o.numara)}</td>
+              <td class="actions">
+                <button class="btn-edit" data-id="${o._id}" data-ad="${esc(o.ad)}" data-soyad="${esc(o.soyad)}" data-numara="${esc(o.numara)}">Güncelle</button>
+                <button class="btn-del" data-id="${o._id}">Sil</button>
+              </td>
+            </tr>`).join('')
+          : '<tr><td colspan="4" class="empty">Henüz kayıt yok.</td></tr>';
+      } catch (e) {
+        $('list').innerHTML = '<tr><td colspan="4" class="empty">Liste alınamadı.</td></tr>';
+        showMsg(e.message, false);
+      }
+    }
+
+    function resetForm() {
+      editId = null;
+      $('form').reset();
+      $('submitBtn').textContent = 'Ekle';
+      $('cancelBtn').hidden = true;
+    }
+
+    $('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = JSON.stringify({ ad: $('ad').value, soyad: $('soyad').value, numara: $('numara').value });
+      try {
+        if (editId) {
+          await request(`${API}/${editId}`, { method: 'PUT', body });
+          showMsg('Kayıt güncellendi.');
+        } else {
+          await request(API, { method: 'POST', body });
+          showMsg('Kayıt eklendi.');
+        }
+        resetForm();
+        load();
+      } catch (err) { showMsg(err.message, false); }
+    });
+
+    $('cancelBtn').addEventListener('click', resetForm);
+
+    $('list').addEventListener('click', async (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const id = btn.dataset.id;
+      if (btn.classList.contains('btn-edit')) {
+        editId = id;
+        $('ad').value = btn.dataset.ad;
+        $('soyad').value = btn.dataset.soyad;
+        $('numara').value = btn.dataset.numara;
+        $('submitBtn').textContent = 'Kaydet';
+        $('cancelBtn').hidden = false;
+        $('ad').focus();
+      } else if (btn.classList.contains('btn-del')) {
+        if (!confirm('Bu kaydı silmek istediğinize emin misiniz?')) return;
+        try {
+          await request(`${API}/${id}`, { method: 'DELETE' });
+          showMsg('Kayıt silindi.');
+          if (editId === id) resetForm();
+          load();
+        } catch (err) { showMsg(err.message, false); }
+      }
+    });
+
+    load();
+  </script>
+</body>
+</html>
